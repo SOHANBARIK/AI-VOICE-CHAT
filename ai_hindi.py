@@ -40,7 +40,7 @@ if "latest_audio" not in st.session_state: st.session_state.latest_audio = None
 
 # Initialize the NEW LangChain v1.0 Agent
 if "agent_executor" not in st.session_state:
-    llm = ChatGroq(temperature=0, model_name="llama-3.3-70b-versatile", api_key=GROQ_API_KEY)
+    llm = ChatGroq(temperature=0, model_name="openai/gpt-oss-120b", api_key=GROQ_API_KEY)
     # system_prompt = """You are a highly capable, respectful, and friendly voice assistant. You converse natively in Hindi.
     # You have access to the internet via the Tavily search tool. Whenever you use the tavily search do the search in english. Always use it for current events or real-time data.
     
