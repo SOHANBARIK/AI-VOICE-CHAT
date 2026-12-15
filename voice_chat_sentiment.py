@@ -67,7 +67,7 @@ if "agent_executor" not in st.session_state:
 
 
 def analyze_emotion(text):
-    """Analyzes text emotion reliably using Groq JSON mode (GoEmotions 28-label schema)."""
+    """Analyzes text emotion using Groq JSON mode with anti-neutral bias."""
     emoji_map = {
         "anger": "😠", "annoyance": "😠", "disapproval": "👎", "disgust": "🤢",
         "fear": "😨", "nervousness": "😬", "joy": "😊", "amusement": "😂",
@@ -81,34 +81,39 @@ def analyze_emotion(text):
 
     try:
         completion = groq_client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "Classify the primary emotion of the user's text into exactly one label from this list: "
-                        f"{', '.join(valid_labels)}. "
-                        'Respond ONLY with valid JSON in this exact format: {"emotion": "<label>", "confidence": <float between 0.0 and 1.0>}'
+                        "You are an expert emotion detector. Classify the user's text into ONE label from this list: "
+                        f"{', '.join(valid_labels)}.\n"
+                        "RULES:\n"
+                        "- Detect subtle emotional undertones, romance, hurt, sarcasm, or curiosity.\n"
+                        "- ONLY choose 'neutral' if the text is purely factual or a plain greeting with zero emotion.\n"
+                        "- Examples: 'You hurt me.' -> sadness; 'Will you be my girlfriend?' -> desire or love; "
+                        "'What is the weather?' -> curiosity.\n"
+                        'Respond ONLY with valid JSON: {"emotion": "<label>", "confidence": <float 0.0-1.0>}'
                     )
                 },
                 {"role": "user", "content": text}
             ],
-            temperature=0.0,
+            temperature=0.2,
+            max_tokens=50,
             response_format={"type": "json_object"}
         )
-        
+
         result = json.loads(completion.choices[0].message.content)
         emotion_name = result.get("emotion", "neutral").lower().strip()
         if emotion_name not in emoji_map:
             emotion_name = "neutral"
         score = float(result.get("confidence", 0.85))
-        
+
         return f"{emotion_name.capitalize()} {emoji_map[emotion_name]}", score
 
     except Exception as e:
         print(f"Emotion Analysis Error: {e}")
-        return "Neutral 😐", 0.0
-
+        return f"Error ⚠️", 0.0
 
 def generate_tts_audio(text):
     """Generates Mira's voice using edge-tts."""
