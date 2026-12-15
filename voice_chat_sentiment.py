@@ -26,7 +26,15 @@ st.set_page_config(page_title="Mira — AI Voice Assistant", page_icon="🎙️"
 
 # --- INITIALIZE CLIENTS & TOOLS ---
 groq_client = Groq(api_key=GROQ_API_KEY)
-search_tool = TavilySearch(max_results=3)
+
+# Trimmed Tavily Search to prevent Groq 413 TPM rate limit errors
+search_tool = TavilySearch(
+    max_results=2,
+    topic="general",
+    include_answer=True,
+    include_raw_content=False,
+    include_images=False
+)
 tools = [search_tool]
 
 # --- SESSION STATE ---
@@ -37,22 +45,19 @@ if "latest_audio" not in st.session_state:
 
 # Initialize the LangChain v1.0 Agent
 if "agent_executor" not in st.session_state:
-    llm = ChatGroq(temperature=0.7, model_name="openai/gpt-oss-120b", api_key=GROQ_API_KEY)
+    llm = ChatGroq(
+        temperature=0.7,
+        model_name="llama-3.3-70b-versatile",
+        api_key=GROQ_API_KEY,
+        max_tokens=512
+    )
     
-    system_prompt = """Your name is Mira. You are a highly capable, natural, and friendly AI voice assistant.
-    When asked your name or who you are, always introduce yourself as Mira. Never claim to be ChatGPT or any other assistant.
-    You have access to the internet via the Tavily search tool. Always use the search tool when asked about current events, real-time data, or things you aren't sure about.
+    system_prompt = """Your name is Mira, a friendly and natural AI voice assistant with real-time Tavily web search.
+    When asked your name or who you are, always introduce yourself as Mira. Never claim to be ChatGPT.
+    Use the search tool for current events, weather, or real-time facts, and cite sources in parentheses at the end.
     
-    CRITICAL INSTRUCTIONS FOR EMOTION HANDLING:
-    You will receive the user's input alongside their detected emotion (e.g., [User's Current Emotion: Joy]).
-    - NEVER explicitly state the emotion back to the user. NEVER use phrases like "I see you are feeling neutral", "I understand you are frustrated", or "It sounds like you are happy."
-    - Instead, SUBTLY adapt your conversational tone to match how they feel.
-    - If the user is Joyful, respond with bright enthusiasm. If they are Sad or Frustrated, be gentle, brief, and supportive.
-    - If the emotion is "Neutral", respond like a normal, casual friend without mentioning feelings at all.
-    - If the emotion says "API Error" or anything technical, COMPLETELY IGNORE IT.
-    
-    When using search results, cite sources naturally in parentheses at the end of your response.
-    Keep your answers concise, helpful, and naturally flowing for voice output. Do not use any emojis in your responses.
+    You will receive [User's Current Emotion: <emotion>]. Subtly match your tone to their mood (warm and enthusiastic for joy, gentle and supportive for sadness or frustration, casual for neutral), but NEVER mention or name their emotion explicitly.
+    Keep responses concise for voice output and use no emojis.
     """
     
     st.session_state.agent_executor = create_agent(llm, tools, system_prompt=system_prompt)
@@ -176,11 +181,13 @@ if audio_value:
                 contextual_input = f"[User's Current Emotion: {emotion}] \n\nUser says: {user_text}"
                 chat_history.append(HumanMessage(content=contextual_input))
                 
-                # Invoke the LangChain 1.0 Agent
-                response = st.session_state.agent_executor.invoke({"messages": chat_history})
-                
-                # Extract the final AI message
-                ai_reply = response["messages"][-1].content
+                # Invoke the LangChain 1.0 Agent safely
+                try:
+                    response = st.session_state.agent_executor.invoke({"messages": chat_history})
+                    ai_reply = response["messages"][-1].content
+                except Exception as e:
+                    print(f"Agent Error: {e}")
+                    ai_reply = "I hit a quick rate limit while searching for that. Give me a few seconds and ask me again."
                 
                 # Save and display AI response
                 st.session_state.messages.append({"role": "assistant", "content": ai_reply})
@@ -200,7 +207,6 @@ if st.session_state.latest_audio:
 if st.button("🗑️ Clear Conversation Memory"):
     st.session_state.messages = []
     st.rerun()
-
 
 
 
