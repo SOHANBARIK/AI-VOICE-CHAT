@@ -11,6 +11,7 @@ import edge_tts
 from langchain_groq import ChatGroq
 from langchain_tavily import TavilySearch
 from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.tools import tool
 from langchain.agents import create_agent
 
 # --- CONFIGURATION ---
@@ -26,16 +27,18 @@ st.set_page_config(page_title="Mira — AI Voice Assistant", page_icon="🎙️"
 
 # --- INITIALIZE CLIENTS & TOOLS ---
 groq_client = Groq(api_key=GROQ_API_KEY)
+tavily_client = TavilySearch(max_results=2)
 
-# Trimmed Tavily Search to prevent Groq 413 TPM rate limit errors
-search_tool = TavilySearch(
-    max_results=2,
-    topic="general",
-    include_answer=True,
-    include_raw_content=False,
-    include_images=False
-)
-tools = [search_tool]
+@tool
+def web_search(query: str) -> str:
+    """Search the web for real-time information such as weather, news, or current facts."""
+    try:
+        result = tavily_client.invoke({"query": query})
+        return str(result)[:1500]  # Hard-cap size so Groq never hits 413 TPM limit
+    except Exception as e:
+        return f"Search failed: {e}"
+
+tools = [web_search]
 
 # --- SESSION STATE ---
 if "messages" not in st.session_state:
@@ -47,14 +50,14 @@ if "latest_audio" not in st.session_state:
 if "agent_executor" not in st.session_state:
     llm = ChatGroq(
         temperature=0.7,
-        model_name="llama-3.3-70b-versatile",
+        model_name="openai/gpt-oss-120b",
         api_key=GROQ_API_KEY,
         max_tokens=512
     )
     
-    system_prompt = """Your name is Mira, a friendly and natural AI voice assistant with real-time Tavily web search.
+    system_prompt = """Your name is Mira, a friendly and natural AI voice assistant with real-time web search.
     When asked your name or who you are, always introduce yourself as Mira. Never claim to be ChatGPT.
-    Use the search tool for current events, weather, or real-time facts, and cite sources in parentheses at the end.
+    Use the web_search tool for current events, weather, or real-time facts, and cite sources in parentheses at the end.
     
     You will receive [User's Current Emotion: <emotion>]. Subtly match your tone to their mood (warm and enthusiastic for joy, gentle and supportive for sadness or frustration, casual for neutral), but NEVER mention or name their emotion explicitly.
     Keep responses concise for voice output and use no emojis.
@@ -181,13 +184,13 @@ if audio_value:
                 contextual_input = f"[User's Current Emotion: {emotion}] \n\nUser says: {user_text}"
                 chat_history.append(HumanMessage(content=contextual_input))
                 
-                # Invoke the LangChain 1.0 Agent safely
+                # Invoke the LangChain 1.0 Agent
                 try:
                     response = st.session_state.agent_executor.invoke({"messages": chat_history})
                     ai_reply = response["messages"][-1].content
                 except Exception as e:
-                    print(f"Agent Error: {e}")
-                    ai_reply = "I hit a quick rate limit while searching for that. Give me a few seconds and ask me again."
+                    st.error(f"Agent Error: {e}")
+                    ai_reply = "Sorry, I ran into an error processing that."
                 
                 # Save and display AI response
                 st.session_state.messages.append({"role": "assistant", "content": ai_reply})
@@ -207,7 +210,6 @@ if st.session_state.latest_audio:
 if st.button("🗑️ Clear Conversation Memory"):
     st.session_state.messages = []
     st.rerun()
-
 
 
 
